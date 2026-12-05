@@ -91,6 +91,45 @@ export function safeCompareStrings(a: string, b: string): boolean {
   return crypto.timingSafeEqual(digestA, digestB);
 }
 
+interface PrivateCouponRule {
+  sha256Hex: string;
+  discountPercent: number;
+}
+
+const PRIVATE_COUPON_RULES: PrivateCouponRule[] = [
+  {
+    sha256Hex: '0193159e9397ce0c0512797672907d4fcaebb58eb60736c5bbaab002486958dd',
+    discountPercent: 20,
+  },
+];
+
+export function normalizeCouponCode(value: unknown): string {
+  return sanitizeSingleLine(value, 64).replace(/\s+/g, '').toUpperCase();
+}
+
+export function verifyPrivateCouponCode(
+  rawCode: unknown
+): { code: string; discountPercent: number } | null {
+  const normalized = normalizeCouponCode(rawCode);
+  if (!normalized || !/^[A-Z0-9_-]{2,64}$/.test(normalized)) {
+    return null;
+  }
+  const actualDigest = crypto.createHash('sha256').update(normalized, 'utf8').digest();
+  for (const rule of PRIVATE_COUPON_RULES) {
+    const expectedDigest = Buffer.from(rule.sha256Hex, 'hex');
+    if (
+      actualDigest.length === expectedDigest.length &&
+      crypto.timingSafeEqual(actualDigest, expectedDigest)
+    ) {
+      return {
+        code: normalized,
+        discountPercent: rule.discountPercent,
+      };
+    }
+  }
+  return null;
+}
+
 export function hashAdminPasscode(passcode: string): AdminCredential {
   const salt = crypto.randomBytes(16).toString('hex');
   const hash = crypto.scryptSync(passcode, salt, 64).toString('hex');

@@ -1,9 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Banknote, Check, Copy, ShieldCheck, Smartphone, Sparkles } from 'lucide-react';
+import { Banknote, Check, Copy, ShieldCheck, Smartphone, Sparkles, Tag, X } from 'lucide-react';
 import { SafeImage } from '../components/SafeImage';
 import { useStore } from '../context/StoreContext';
 import type { Order } from '../types';
+import { normalizeCouponInput, validatePrivateCouponOffline } from '../utils/coupon';
 import { formatINR, usePageSeo } from '../utils/format';
 import { syncOrderToGoogleSheet } from '../utils/googleSheetsWebhook';
 import {
@@ -35,6 +36,10 @@ export function CheckoutPage() {
     pinCode: '',
   });
   const [wantsCustomisation, setWantsCustomisation] = useState(false);
+  const [couponInput, setCouponInput] = useState('');
+  const [appliedCoupon, setAppliedCoupon] = useState<{ code: string; discountPercent: number } | null>(null);
+  const [couponError, setCouponError] = useState('');
+  const [validatingCoupon, setValidatingCoupon] = useState(false);
   const [paymentMode, setPaymentMode] = useState<'cod' | 'upi'>('cod');
   const [upiTransactionRef, setUpiTransactionRef] = useState('');
   const [copiedNumber, setCopiedNumber] = useState(false);
@@ -66,10 +71,84 @@ export function CheckoutPage() {
   const totalCustomisationAmount = customFeeRate * customisableUnits;
   const customisationCharges = hasCustomisableItem && wantsCustomisation ? totalCustomisationAmount : 0;
   const deliveryCharges = cartSubtotal === 0 || cartSubtotal >= threshold ? 0 : fee;
-  const finalTotal = cartSubtotal + customisationCharges + deliveryCharges;
+  const preDiscountTotal = cartSubtotal + customisationCharges + deliveryCharges;
+  const couponDiscount = appliedCoupon
+    ? Math.round((preDiscountTotal * appliedCoupon.discountPercent) / 100)
+    : 0;
+  const finalTotal = Math.max(0, preDiscountTotal - couponDiscount);
 
   const accountHolderName = siteConfig?.upiDetails?.accountHolderName || 'Sayam Nahta';
   const upiPhoneNumber = siteConfig?.upiDetails?.phoneNumber || '7300004000';
+
+  const verifyCouponCode = async (
+    rawCode: string
+  ): Promise<{ code: string; discountPercent: number } | null> => {
+    const normalized = normalizeCouponInput(rawCode);
+    if (!normalized) return null;
+
+    let res: Response | null = null;
+    try {
+      res = await fetch('/api/coupons/validate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: normalized }),
+      });
+    } catch {
+      res = null;
+    }
+
+    const contentType = res?.headers.get('content-type') || '';
+    if (!res || res.status === 404 || res.status === 405 || !contentType.includes('application/json')) {
+      return validatePrivateCouponOffline(normalized);
+    }
+
+    const data = await res.json();
+    if (!res.ok || !data?.valid) {
+      if (res.status === 429 && data?.error) {
+        throw new Error(data.error);
+      }
+      return null;
+    }
+
+    return {
+      code: String(data.code || normalized),
+      discountPercent: Number(data.discountPercent) || 0,
+    };
+  };
+
+  const handleApplyCoupon = async () => {
+    const normalized = normalizeCouponInput(couponInput);
+    if (!normalized) {
+      setAppliedCoupon(null);
+      setCouponError('Coupon code is invalid.');
+      return;
+    }
+
+    setValidatingCoupon(true);
+    setCouponError('');
+    try {
+      const match = await verifyCouponCode(normalized);
+      if (!match) {
+        setAppliedCoupon(null);
+        setCouponError('Coupon code is invalid.');
+        return;
+      }
+      setAppliedCoupon(match);
+      setCouponInput(match.code);
+      setCouponError('');
+    } catch (err) {
+      setAppliedCoupon(null);
+      setCouponError(err instanceof Error ? err.message : 'Coupon code is invalid.');
+    } finally {
+      setValidatingCoupon(false);
+    }
+  };
+
+  const handleRemoveCoupon = () => {
+    setAppliedCoupon(null);
+    setCouponInput('');
+    setCouponError('');
+  };
 
   const handleCopyUpiNumber = async () => {
     try {
@@ -81,8 +160,19 @@ export function CheckoutPage() {
     }
   };
 
-  const buildLocalOrder = (cleanForm: typeof form, cleanUpiRef: string): Order => {
+  const buildLocalOrder = (
+    cleanForm: typeof form,
+    cleanUpiRef: string,
+    verifiedCoupon: { code: string; discountPercent: number } | null
+  ): Order => {
     const customRequested = hasCustomisableItem && wantsCustomisation;
+    const customFee = customRequested ? totalCustomisationAmount : 0;
+    const preDiscount = cartSubtotal + customFee + deliveryCharges;
+    const discountAmount = verifiedCoupon
+      ? Math.round((preDiscount * verifiedCoupon.discountPercent) / 100)
+      : 0;
+    const computedTotal = Math.max(0, preDiscount - discountAmount);
+
     const localOrder: Order = {
       id: `ord-${Date.now()}`,
       orderNumber: `CT-2026-${Math.floor(1000 + Math.random() * 9000)}`,
@@ -105,9 +195,10 @@ export function CheckoutPage() {
       })),
       subtotal: cartSubtotal,
       customisationRequested: customRequested,
-      customisationFee: customRequested ? totalCustomisationAmount : 0,
+      customisationFee: customFee,
       deliveryCharges,
-      total: finalTotal,
+      ...(verifiedCoupon ? { couponCode: verifiedCoupon.code, couponDiscount: discountAmount } : {}),
+      total: computedTotal,
       paymentMode,
       paymentStatus: paymentMode === 'cod' ? 'cod_pending' : 'upi_pending_verification',
       upiTransactionRef: paymentMode === 'upi' ? cleanUpiRef || undefined : undefined,
@@ -167,6 +258,22 @@ export function CheckoutPage() {
     }));
 
     try {
+      let activeCoupon = appliedCoupon;
+      const typedCoupon = normalizeCouponInput(couponInput);
+      if (typedCoupon && typedCoupon !== appliedCoupon?.code) {
+        const verified = await verifyCouponCode(typedCoupon);
+        if (!verified) {
+          setAppliedCoupon(null);
+          setCouponError('Coupon code is invalid.');
+          setError('Coupon code is invalid.');
+          setSubmitting(false);
+          return;
+        }
+        activeCoupon = verified;
+        setAppliedCoupon(verified);
+        setCouponError('');
+      }
+
       let res: Response | null = null;
       try {
         res = await fetch('/api/orders', {
@@ -175,6 +282,7 @@ export function CheckoutPage() {
           body: JSON.stringify({
             ...cleanForm,
             customisationRequested: hasCustomisableItem && wantsCustomisation,
+            couponCode: activeCoupon?.code || '',
             paymentMode,
             upiTransactionRef: cleanUpiRef,
             items: orderItemsPayload,
@@ -186,7 +294,7 @@ export function CheckoutPage() {
 
       const contentType = res?.headers.get('content-type') || '';
       if (!res || res.status === 404 || res.status === 405 || !contentType.includes('application/json')) {
-        const localOrder = buildLocalOrder(cleanForm, cleanUpiRef);
+        const localOrder = buildLocalOrder(cleanForm, cleanUpiRef, activeCoupon);
         await syncOrderToGoogleSheet(localOrder);
         decrementLocalStock(orderItemsPayload);
         clearCart();
@@ -281,6 +389,12 @@ export function CheckoutPage() {
                 {confirmedOrder.deliveryCharges === 0 ? 'Complimentary' : formatINR(confirmedOrder.deliveryCharges)}
               </span>
             </div>
+            {confirmedOrder.couponCode && (confirmedOrder.couponDiscount ?? 0) > 0 && (
+              <div className="flex items-center justify-between text-emerald-300">
+                <span>Coupon Discount ({confirmedOrder.couponCode})</span>
+                <span className="tabular-nums">-{formatINR(confirmedOrder.couponDiscount || 0)}</span>
+              </div>
+            )}
             <div className="flex items-center justify-between text-base font-semibold text-[#C6A77A]">
               <span>Total</span>
               <span className="tabular-nums">{formatINR(confirmedOrder.total)}</span>
@@ -514,6 +628,75 @@ export function CheckoutPage() {
                 </div>
               )}
 
+              {/* Coupon Code */}
+              <div className="border-t border-[#F5F3EF]/12 pt-6 space-y-3">
+                <div className="flex items-center gap-2">
+                  <Tag className="h-4 w-4 text-[#C6A77A] shrink-0" />
+                  <h2 className="font-display text-lg font-semibold uppercase tracking-[0.06em]">
+                    Coupon Code
+                  </h2>
+                </div>
+
+                <div className="flex flex-col sm:flex-row gap-3">
+                  <input
+                    type="text"
+                    maxLength={64}
+                    aria-label="Coupon code"
+                    placeholder="Enter coupon code"
+                    value={couponInput}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setCouponInput(next);
+                      setCouponError('');
+                      if (appliedCoupon && normalizeCouponInput(next) !== appliedCoupon.code) {
+                        setAppliedCoupon(null);
+                      }
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        void handleApplyCoupon();
+                      }
+                    }}
+                    className="flex-1 bg-[#0B0B0B] border border-[#F5F3EF]/18 px-4 py-3 text-base sm:text-sm uppercase tracking-[0.12em] text-[#F5F3EF] placeholder:normal-case placeholder:tracking-normal placeholder:text-[#F5F3EF]/40 focus:border-[#C6A77A] focus:outline-none"
+                  />
+                  {appliedCoupon ? (
+                    <button
+                      type="button"
+                      onClick={handleRemoveCoupon}
+                      className="inline-flex items-center justify-center gap-2 border border-[#F5F3EF]/25 px-5 py-3 text-xs font-semibold uppercase tracking-[0.18em] text-[#F5F3EF] hover:border-[#C6A77A] hover:text-[#C6A77A] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                      <span>Remove</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={validatingCoupon}
+                      onClick={() => void handleApplyCoupon()}
+                      className="inline-flex items-center justify-center border border-[#C6A77A]/60 bg-[#C6A77A]/12 px-6 py-3 text-xs font-semibold uppercase tracking-[0.18em] text-[#C6A77A] hover:bg-[#C6A77A] hover:text-[#0B0B0B] disabled:opacity-50 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      {validatingCoupon ? 'Checking...' : 'Apply'}
+                    </button>
+                  )}
+                </div>
+
+                {couponError && (
+                  <p role="alert" className="text-xs text-red-300">
+                    {couponError}
+                  </p>
+                )}
+
+                {appliedCoupon && (
+                  <p className="flex items-center gap-2 text-xs text-emerald-300">
+                    <Check className="h-3.5 w-3.5 shrink-0" />
+                    <span>
+                      Coupon <strong>{appliedCoupon.code}</strong> applied — {appliedCoupon.discountPercent}% off your final bill (-{formatINR(couponDiscount)}).
+                    </span>
+                  </p>
+                )}
+              </div>
+
               {/* Payment Method Selection */}
               <div className="border-t border-[#F5F3EF]/12 pt-6 space-y-4">
                 <h2 className="font-display text-lg font-semibold uppercase tracking-[0.06em]">
@@ -684,6 +867,14 @@ export function CheckoutPage() {
                     {deliveryCharges === 0 ? 'Complimentary' : formatINR(deliveryCharges)}
                   </span>
                 </div>
+                {appliedCoupon && couponDiscount > 0 && (
+                  <div className="flex items-center justify-between text-emerald-300">
+                    <span>
+                      Coupon ({appliedCoupon.code} · {appliedCoupon.discountPercent}% off)
+                    </span>
+                    <span className="tabular-nums">-{formatINR(couponDiscount)}</span>
+                  </div>
+                )}
                 <div className="border-t border-[#F5F3EF]/12 pt-3 flex items-center justify-between text-base font-semibold">
                   <span>Final Total</span>
                   <span className="tabular-nums text-[#C6A77A]">{formatINR(finalTotal)}</span>

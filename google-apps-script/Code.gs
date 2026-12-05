@@ -52,6 +52,8 @@ function doPost(e) {
         'Payment Mode',
         'Payment Status',
         'UPI Reference',
+        'Coupon Code',
+        'Coupon Discount (INR)',
       ]);
 
       sheet.appendRow([
@@ -73,6 +75,8 @@ function doPost(e) {
         safeCell(data.paymentMode || ''),
         safeCell(data.paymentStatus || ''),
         safeCell(data.upiTransactionRef || ''),
+        safeCell(data.couponCode || ''),
+        Number(data.couponDiscount) || 0,
       ]);
 
       MailApp.sendEmail({
@@ -88,6 +92,7 @@ function doPost(e) {
           'Items: ' + (data.itemsSummary || '') + '\n' +
           'Customisation Requested: ' + (data.customisationRequested || 'No') + '\n' +
           'Delivery Charges: INR ' + (data.deliveryCharges || 0) + '\n' +
+          (data.couponCode ? 'Coupon Applied: ' + safeCell(data.couponCode) + ' (-INR ' + (Number(data.couponDiscount) || 0) + ')\n' : '') +
           'Total: INR ' + (data.total || 0) + '\n' +
           'Payment Mode: ' + (data.paymentMode || '') + '\n' +
           'UPI Reference: ' + (data.upiTransactionRef || 'N/A') + '\n',

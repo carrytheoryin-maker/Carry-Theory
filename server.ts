@@ -14,6 +14,7 @@ import {
   isValidPhone,
   isValidPinCode,
   isValidUpiRef,
+  normalizeCouponCode,
   requireAdminAuth,
   safeCompareStrings,
   sanitizeMultiLine,
@@ -23,6 +24,7 @@ import {
   strictApiCorsMiddleware,
   stripDangerousKeys,
   verifyAdminPasscodeHash,
+  verifyPrivateCouponCode,
 } from './server/security.ts';
 import type { Enquiry, Order, OrderItem } from './src/types.ts';
 
@@ -183,6 +185,12 @@ async function startServer(): Promise<void> {
     message: 'Too many authentication attempts. Please wait 15 minutes and try again.',
   });
 
+  const couponLimiter = createRateLimiter({
+    windowMs: 15 * 60 * 1000,
+    maxRequests: 25,
+    message: 'Too many coupon attempts. Please wait a moment before trying again.',
+  });
+
   app.use('/api', strictApiCorsMiddleware, generalApiLimiter);
 
   // Enforce JSON Content-Type on API write routes
@@ -341,7 +349,27 @@ async function startServer(): Promise<void> {
     }
   });
 
-  // Checkout & Orders (Authoritative server-side pricing, ₹50 customisation fee, stock & input validation)
+  // Private Coupon Validation
+  app.post('/api/coupons/validate', couponLimiter, (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store, private');
+    if (!isPlainObject(req.body)) {
+      res.status(400).json({ error: 'Invalid coupon request.' });
+      return;
+    }
+    const body = stripDangerousKeys(req.body);
+    const couponMatch = verifyPrivateCouponCode(body.code);
+    if (!couponMatch) {
+      res.status(400).json({ error: 'Coupon code is invalid.' });
+      return;
+    }
+    res.json({
+      valid: true,
+      code: couponMatch.code,
+      discountPercent: couponMatch.discountPercent,
+    });
+  });
+
+  // Checkout & Orders (Authoritative server-side pricing, ₹50 customisation fee, private coupons, stock & input validation)
   app.post('/api/orders', writeFormLimiter, async (req: Request, res: Response, next: NextFunction) => {
     try {
       res.setHeader('Cache-Control', 'no-store, private');
@@ -360,7 +388,14 @@ async function startServer(): Promise<void> {
     const paymentMode = body.paymentMode === 'upi' ? 'upi' : body.paymentMode === 'cod' ? 'cod' : null;
     const upiTransactionRef = sanitizeSingleLine(body.upiTransactionRef, 80);
     const customisationRequested = body.customisationRequested === true;
+    const rawCouponCode = normalizeCouponCode(body.couponCode);
     const rawItems = Array.isArray(body.items) ? body.items : [];
+
+    const couponMatch = rawCouponCode ? verifyPrivateCouponCode(rawCouponCode) : null;
+    if (rawCouponCode && !couponMatch) {
+      res.status(400).json({ error: 'Coupon code is invalid.' });
+      return;
+    }
 
     if (!paymentMode) {
       res.status(400).json({ error: 'Please select Cash on Delivery or UPI Payment.' });
@@ -458,7 +493,11 @@ async function startServer(): Promise<void> {
     const customisationFee = applyCustomisation ? customisableUnits * customFeePerUnit : 0;
     const deliveryCharges =
       subtotal >= db.siteConfig.freeDeliveryThresholdInr ? 0 : db.siteConfig.deliveryFeeInr;
-    const total = subtotal + customisationFee + deliveryCharges;
+    const preDiscountTotal = subtotal + customisationFee + deliveryCharges;
+    const couponDiscount = couponMatch
+      ? Math.round((preDiscountTotal * couponMatch.discountPercent) / 100)
+      : 0;
+    const total = Math.max(0, preDiscountTotal - couponDiscount);
 
     const createdOrder = updateDb((dbState) => {
       // Re-verify live stock atomically before mutating state
@@ -494,6 +533,7 @@ async function startServer(): Promise<void> {
         customisationRequested: applyCustomisation,
         customisationFee,
         deliveryCharges,
+        ...(couponMatch ? { couponCode: couponMatch.code, couponDiscount } : {}),
         total,
         paymentMode,
         paymentStatus: paymentMode === 'cod' ? 'cod_pending' : 'upi_pending_verification',
@@ -545,6 +585,8 @@ async function startServer(): Promise<void> {
       customisationRequested: createdOrder.customisationRequested ? 'Yes' : 'No',
       customisationFee: createdOrder.customisationFee,
       deliveryCharges: createdOrder.deliveryCharges,
+      couponCode: createdOrder.couponCode || '',
+      couponDiscount: createdOrder.couponDiscount || 0,
       total: createdOrder.total,
       paymentMode: createdOrder.paymentMode === 'upi' ? 'UPI' : 'Cash on Delivery',
       paymentStatus: createdOrder.paymentStatus,

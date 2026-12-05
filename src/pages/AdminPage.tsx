@@ -463,6 +463,11 @@ export function AdminPage() {
                         Customisation requested (+{formatINR(order.customisationFee)})
                       </p>
                     )}
+                    {order.couponCode && (order.couponDiscount ?? 0) > 0 && (
+                      <p className="text-emerald-300">
+                        Coupon {order.couponCode} (-{formatINR(order.couponDiscount || 0)})
+                      </p>
+                    )}
                     {order.upiTransactionRef && (
                       <p className="text-[#F5F3EF]/65">UPI Ref: {order.upiTransactionRef}</p>
                     )}

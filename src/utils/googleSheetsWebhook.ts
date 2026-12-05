@@ -63,6 +63,8 @@ export async function syncOrderToGoogleSheet(order: Order): Promise<boolean> {
     customisationRequested: order.customisationRequested ? 'Yes' : 'No',
     customisationFee: order.customisationFee,
     deliveryCharges: order.deliveryCharges,
+    couponCode: sanitizeText(order.couponCode || '', 64),
+    couponDiscount: order.couponDiscount || 0,
     total: order.total,
     paymentMode: order.paymentMode === 'upi' ? 'UPI' : 'Cash on Delivery',
     paymentStatus: order.paymentStatus,

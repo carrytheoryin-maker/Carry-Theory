@@ -159,6 +159,8 @@ export interface Order {
   customisationRequested: boolean;
   customisationFee: number;
   deliveryCharges: number;
+  couponCode?: string;
+  couponDiscount?: number;
   total: number;
   paymentMode: 'cod' | 'upi';
   paymentStatus: 'cod_pending' | 'upi_pending_verification';
