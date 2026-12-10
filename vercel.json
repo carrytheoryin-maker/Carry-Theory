@@ -15,11 +15,17 @@
       "headers": [
         { "key": "Cache-Control", "value": "public, max-age=604800, stale-while-revalidate=86400" }
       ]
+    },
+    {
+      "source": "/(favicon\\.ico|favicon-[^/]+\\.png|apple-touch-icon\\.png|site\\.webmanifest)",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=604800, stale-while-revalidate=86400" }
+      ]
     }
   ],
   "rewrites": [
     {
-      "source": "/((?!api/|assets/|src/|favicon\\.svg).*)",
+      "source": "/((?!api/|assets/|src/|favicon\\.ico|favicon\\.svg|favicon-[^/]+\\.png|apple-touch-icon\\.png|site\\.webmanifest|robots\\.txt|sitemap\\.xml).*)",
       "destination": "/index.html"
     }
   ]

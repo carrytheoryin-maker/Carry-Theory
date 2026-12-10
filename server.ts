@@ -111,7 +111,7 @@ function renderSeoHtml(rawHtml: string, req: Request): string {
       /<meta\s+name="twitter:image"[\s\S]*?content="[^"]*"\s*\/>/,
       `<meta name="twitter:image" content="${escapeHtmlAttr(imageUrl)}" />`
     )
-    .replace(/"url":\s*"https:\/\/carrytheory\.in\/"/, `"url": "${escapeHtmlAttr(`${baseUrl}/`)}"`);
+    .replace(/https:\/\/(?:www\.)?carrytheory\.(?:shop|in)\//g, `${escapeHtmlAttr(baseUrl)}/`);
 
   if (isHiddenRoute) {
     html = html.replace(
