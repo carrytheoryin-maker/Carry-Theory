@@ -13,15 +13,51 @@ import {
   where,
   type Unsubscribe,
 } from 'firebase/firestore';
-import firebaseConfig from '../firebase-applet-config.json';
 import { DEFAULT_PRODUCTS } from './data/catalog';
 import type { Product } from './types';
 
 export const CURRENT_INVENTORY_VERSION = 28;
 
-const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
-export const auth = getAuth(app);
+interface FirebaseWebConfig {
+  projectId: string;
+  appId: string;
+  apiKey: string;
+  authDomain: string;
+  firestoreDatabaseId: string;
+  storageBucket?: string;
+  messagingSenderId?: string;
+  measurementId?: string;
+}
+
+declare const __FIREBASE_APPLET_CONFIG__: Partial<FirebaseWebConfig> | null | undefined;
+
+const fallbackConfig =
+  typeof __FIREBASE_APPLET_CONFIG__ !== 'undefined' && __FIREBASE_APPLET_CONFIG__
+    ? __FIREBASE_APPLET_CONFIG__
+    : {};
+
+const firebaseConfig: FirebaseWebConfig = {
+  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || fallbackConfig.projectId || '',
+  appId: import.meta.env.VITE_FIREBASE_APP_ID || fallbackConfig.appId || '',
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || fallbackConfig.apiKey || '',
+  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || fallbackConfig.authDomain || '',
+  firestoreDatabaseId:
+    import.meta.env.VITE_FIREBASE_DATABASE_ID || fallbackConfig.firestoreDatabaseId || '',
+  storageBucket:
+    import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || fallbackConfig.storageBucket || '',
+  messagingSenderId:
+    import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || fallbackConfig.messagingSenderId || '',
+  measurementId:
+    import.meta.env.VITE_FIREBASE_MEASUREMENT_ID || fallbackConfig.measurementId || '',
+};
+
+export const isFirebaseConfigured = Boolean(
+  firebaseConfig.apiKey && firebaseConfig.projectId && firebaseConfig.firestoreDatabaseId
+);
+
+const app = isFirebaseConfigured ? initializeApp(firebaseConfig) : null;
+export const db = app ? getFirestore(app, firebaseConfig.firestoreDatabaseId) : null;
+export const auth = app ? getAuth(app) : null;
 
 export enum OperationType {
   CREATE = 'create',
@@ -57,13 +93,13 @@ export function handleFirestoreError(
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
     authInfo: {
-      userId: auth.currentUser?.uid,
-      email: auth.currentUser?.email,
-      emailVerified: auth.currentUser?.emailVerified,
-      isAnonymous: auth.currentUser?.isAnonymous,
-      tenantId: auth.currentUser?.tenantId,
+      userId: auth?.currentUser?.uid,
+      email: auth?.currentUser?.email,
+      emailVerified: auth?.currentUser?.emailVerified,
+      isAnonymous: auth?.currentUser?.isAnonymous,
+      tenantId: auth?.currentUser?.tenantId,
       providerInfo:
-        auth.currentUser?.providerData?.map((provider) => ({
+        auth?.currentUser?.providerData?.map((provider) => ({
           providerId: provider.providerId,
           email: provider.email,
         })) || [],
@@ -76,7 +112,7 @@ export function handleFirestoreError(
 }
 
 async function testConnection(): Promise<void> {
-  if (typeof window === 'undefined') return;
+  if (typeof window === 'undefined' || !db) return;
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {
@@ -143,6 +179,9 @@ export function subscribeLiveInventory(
   onUpdate: (inventoryMap: Record<string, number>) => void,
   onError?: (error: Error) => void
 ): Unsubscribe {
+  if (!db) {
+    return () => {};
+  }
   const inventoryPath = 'inventory';
   const inventoryQuery = query(
     collection(db, inventoryPath),
@@ -245,10 +284,16 @@ export async function commitInventoryOrderToFirestore(
   const deductionId = `ded-${Date.now()}-${randomSuffix}`;
   const updatedStockMap: Record<string, number> = {};
 
+  if (!db) {
+    return { deductionId, updatedStockMap };
+  }
+
+  const firestoreDb = db;
+
   try {
-    await runTransaction(db, async (transaction) => {
+    await runTransaction(firestoreDb, async (transaction) => {
       const snapshots = await Promise.all(
-        lines.map((line) => transaction.get(doc(db, 'inventory', line.docId)))
+        lines.map((line) => transaction.get(doc(firestoreDb, 'inventory', line.docId)))
       );
 
       const pendingWrites: Array<{
@@ -283,7 +328,7 @@ export async function commitInventoryOrderToFirestore(
         });
       }
 
-      const deductionRef = doc(db, 'stockDeductions', deductionId);
+      const deductionRef = doc(firestoreDb, 'stockDeductions', deductionId);
       transaction.set(deductionRef, {
         orderRef: deductionId,
         itemCount: lines.length,
@@ -292,7 +337,7 @@ export async function commitInventoryOrderToFirestore(
       });
 
       for (const writeOp of pendingWrites) {
-        const invRef = doc(db, 'inventory', writeOp.line.docId);
+        const invRef = doc(firestoreDb, 'inventory', writeOp.line.docId);
         if (writeOp.exists) {
           transaction.update(invRef, {
             stock: writeOp.nextStock,

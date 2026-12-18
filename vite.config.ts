@@ -7,8 +7,24 @@ import { defineConfig } from 'vite';
 
 const rootDir = path.dirname(fileURLToPath(import.meta.url));
 
+function readLocalFirebaseConfig(): Record<string, unknown> | null {
+  const configPath = path.resolve(rootDir, 'firebase-applet-config.json');
+  if (!fs.existsSync(configPath)) {
+    return null;
+  }
+  try {
+    return JSON.parse(fs.readFileSync(configPath, 'utf8')) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
 export default defineConfig(() => {
+  const localFirebaseConfig = readLocalFirebaseConfig();
   return {
+    define: {
+      __FIREBASE_APPLET_CONFIG__: JSON.stringify(localFirebaseConfig),
+    },
     plugins: [
       react(),
       tailwindcss(),
