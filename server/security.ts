@@ -91,6 +91,13 @@ export function safeCompareStrings(a: string, b: string): boolean {
   return crypto.timingSafeEqual(digestA, digestB);
 }
 
+export interface VerifiedCoupon {
+  code: string;
+  discountType: 'percent' | 'flat';
+  discountPercent?: number;
+  discountAmount?: number;
+}
+
 interface PrivateCouponRule {
   sha256Hex: string;
   discountPercent: number;
@@ -103,17 +110,59 @@ const PRIVATE_COUPON_RULES: PrivateCouponRule[] = [
   },
 ];
 
+const SPECIAL_PREFIX_COUPON_RULES = [
+  {
+    sha256Hex: '355065c2b74afb962431b2aab99b53e27b67bbf462b696b60ef0d5d6ee58f6d3',
+  },
+];
+
 export function normalizeCouponCode(value: unknown): string {
   return sanitizeSingleLine(value, 64).replace(/\s+/g, '').toUpperCase();
 }
 
-export function verifyPrivateCouponCode(
-  rawCode: unknown
-): { code: string; discountPercent: number } | null {
+export function computeCouponDiscount(
+  preDiscountTotal: number,
+  coupon: VerifiedCoupon | null | undefined
+): number {
+  if (!coupon || preDiscountTotal <= 0) return 0;
+  if (coupon.discountType === 'flat') {
+    const rawAmount = Number(coupon.discountAmount) || 0;
+    return Math.min(preDiscountTotal, Math.max(0, Math.round(rawAmount)));
+  }
+  const pct = Number(coupon.discountPercent) || 0;
+  return Math.min(preDiscountTotal, Math.max(0, Math.round((preDiscountTotal * pct) / 100)));
+}
+
+export function verifyPrivateCouponCode(rawCode: unknown): VerifiedCoupon | null {
   const normalized = normalizeCouponCode(rawCode);
-  if (!normalized || !/^[A-Z0-9_-]{2,64}$/.test(normalized)) {
+  if (!normalized || !/^[A-Z0-9_@-]{2,64}$/.test(normalized)) {
     return null;
   }
+
+  const atIdx = normalized.indexOf('@');
+  if (atIdx !== -1) {
+    const prefix = normalized.slice(0, atIdx + 1);
+    const suffix = normalized.slice(atIdx + 1);
+    if (!/^[1-9]\d{0,5}$/.test(suffix)) {
+      return null;
+    }
+    const prefixDigest = crypto.createHash('sha256').update(prefix, 'utf8').digest();
+    for (const rule of SPECIAL_PREFIX_COUPON_RULES) {
+      const expectedDigest = Buffer.from(rule.sha256Hex, 'hex');
+      if (
+        prefixDigest.length === expectedDigest.length &&
+        crypto.timingSafeEqual(prefixDigest, expectedDigest)
+      ) {
+        return {
+          code: normalized,
+          discountType: 'flat',
+          discountAmount: Number(suffix),
+        };
+      }
+    }
+    return null;
+  }
+
   const actualDigest = crypto.createHash('sha256').update(normalized, 'utf8').digest();
   for (const rule of PRIVATE_COUPON_RULES) {
     const expectedDigest = Buffer.from(rule.sha256Hex, 'hex');
@@ -123,6 +172,7 @@ export function verifyPrivateCouponCode(
     ) {
       return {
         code: normalized,
+        discountType: 'percent',
         discountPercent: rule.discountPercent,
       };
     }
@@ -267,9 +317,11 @@ export function createRateLimiter(options: {
  * Strict security headers middleware compatible with embedded AI Studio iframe previews.
  */
 export function securityHeadersMiddleware(isProd: boolean) {
+  const firebaseDomains =
+    'https://firestore.googleapis.com https://*.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com wss://*.firestore.googleapis.com';
   const connectSrc = isProd
-    ? "'self' https://script.google.com https://script.googleusercontent.com"
-    : "'self' ws: wss: https://script.google.com https://script.googleusercontent.com";
+    ? `'self' ${firebaseDomains} https://script.google.com https://script.googleusercontent.com`
+    : `'self' ws: wss: ${firebaseDomains} https://script.google.com https://script.googleusercontent.com`;
 
   const csp = [
     "default-src 'self'",
@@ -367,7 +419,7 @@ export function blockExposedFilesMiddleware(req: Request, res: Response, next: N
   })();
 
   const sensitivePattern =
-    /^\/(\.env|\.git|data(\/|$)|server(\/|$)|server\.ts$|google-apps-script(\/|$)|package\.json$|bun\.lock$|tsconfig\.json$|vercel\.json$|vite\.config\.ts$|metadata\.json$|walkthrough\.md$|assets\/.*\.csv$)/i;
+    /^\/(\.env|\.git|data(\/|$)|server(\/|$)|server\.ts$|google-apps-script(\/|$)|package\.json$|bun\.lock$|tsconfig\.json$|vercel\.json$|vite\.config\.ts$|metadata\.json$|walkthrough\.md$|security_spec\.md$|eslint\.config\.mjs$|firebase-blueprint\.json$|firebase-applet-config\.json$|firestore\.rules$|assets\/.*\.csv$)/i;
 
   if (sensitivePattern.test(decodedPath) || decodedPath.includes('..')) {
     res.status(404).type('text/plain').send('Not Found');

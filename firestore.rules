@@ -1,0 +1,193 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isAdmin() {
+      return isSignedIn() &&
+        request.auth.token.email_verified == true && (
+          request.auth.token.email == 'carrytheoryin@gmail.com' ||
+          exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        );
+    }
+
+    function isValidInventoryKey(itemId) {
+      return isValidId(itemId) && itemId in [
+        'prod-tumbler-900__var-t900-white',
+        'prod-tumbler-900__var-t900-black',
+        'prod-tumbler-1200__var-t1200-white',
+        'prod-tumbler-1200__var-t1200-black',
+        'prod-tumbler-v2-1200__var-tv2-black',
+        'prod-tumbler-v2-1200__var-tv2-white',
+        'prod-tumbler-v2-1200__var-tv2-pink',
+        'prod-tumbler-v2-1200__var-tv2-blue',
+        'prod-tumbler-v2-1200__var-tv2-grey',
+        'prod-travel-mug-380__var-tmg380-white',
+        'prod-travel-mug-510__var-tmg510-white',
+        'prod-travel-mug-510__var-tmg510-blue',
+        'prod-ceramic-mug__var-cer-black',
+        'prod-magsafe-wallet__var-msw-black',
+        'prod-magsafe-wallet__var-msw-green',
+        'prod-magsafe-wallet__var-msw-brown',
+        'prod-magsafe-wallet__var-msw-orange',
+        'prod-digital-focus-clock__var-clk-wb'
+      ];
+    }
+
+    function isValidInventoryItem(data, itemId) {
+      return data.keys().hasAll([
+          'productId',
+          'variantId',
+          'sku',
+          'stock',
+          'catalogVersion',
+          'lastOrderRef',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'productId',
+          'variantId',
+          'sku',
+          'stock',
+          'catalogVersion',
+          'lastOrderRef',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidId(data.productId) &&
+        data.productId.size() <= 80 &&
+        isValidId(data.variantId) &&
+        data.variantId.size() <= 80 &&
+        itemId == data.productId + '__' + data.variantId &&
+        data.sku is string &&
+        data.sku.size() >= 1 &&
+        data.sku.size() <= 64 &&
+        data.stock is int &&
+        data.stock >= 0 &&
+        data.stock <= 500 &&
+        data.catalogVersion is int &&
+        data.catalogVersion == 28 &&
+        isValidId(data.lastOrderRef) &&
+        data.lastOrderRef.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidStockDeduction(data) {
+      return data.keys().hasAll([
+          'orderRef',
+          'itemCount',
+          'totalUnits',
+          'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'orderRef',
+          'itemCount',
+          'totalUnits',
+          'createdAt'
+        ]) &&
+        isValidId(data.orderRef) &&
+        data.orderRef.size() <= 80 &&
+        data.itemCount is int &&
+        data.itemCount >= 1 &&
+        data.itemCount <= 100 &&
+        data.totalUnits is int &&
+        data.totalUnits >= 1 &&
+        data.totalUnits <= 500 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidAdminUser(data) {
+      return data.keys().hasAll(['email', 'role', 'createdAt']) &&
+        data.keys().hasOnly(['email', 'role', 'createdAt']) &&
+        data.email is string &&
+        data.email.size() >= 5 &&
+        data.email.size() <= 180 &&
+        data.role == 'admin' &&
+        data.createdAt is timestamp;
+    }
+
+    // Startup connection validation probe
+    match /test/connection {
+      allow get: if request.method == 'get';
+      allow list, write: if false;
+    }
+
+    match /inventory/{itemId} {
+      // Zero-PII public storefront availability
+      allow get: if isValidInventoryKey(itemId);
+      allow list: if resource.data.catalogVersion == 28;
+
+      // Initial seed creation restricted strictly to the 18 known catalog SKUs
+      allow create: if isValidInventoryKey(itemId) &&
+        isValidInventoryItem(incoming(), itemId) &&
+        incoming().stock <= 100 &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      // Checkout action can ONLY decrement stock atomically alongside a StockDeduction doc; Admin can restock
+      allow update: if isValidInventoryKey(itemId) &&
+        isValidInventoryItem(incoming(), itemId) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().productId == existing().productId &&
+        incoming().variantId == existing().variantId &&
+        incoming().sku == existing().sku && (
+          isAdmin() || (
+            incoming().catalogVersion == existing().catalogVersion &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['stock', 'updatedAt', 'lastOrderRef']) &&
+            incoming().stock < existing().stock &&
+            (existing().stock - incoming().stock) <= 100 &&
+            existsAfter(/databases/$(database)/documents/stockDeductions/$(incoming().lastOrderRef))
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    match /stockDeductions/{deductionId} {
+      allow get, list: if isAdmin();
+
+      allow create: if isValidId(deductionId) &&
+        isValidStockDeduction(incoming()) &&
+        incoming().orderRef == deductionId &&
+        incoming().createdAt == request.time;
+
+      allow update, delete: if false;
+    }
+
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && isAdmin();
+      allow list: if isAdmin() && resource.data.role == 'admin';
+      allow create: if isValidId(uid) &&
+        isAdmin() &&
+        isValidAdminUser(incoming()) &&
+        incoming().createdAt == request.time;
+      allow update: if isValidId(uid) &&
+        isAdmin() &&
+        isValidAdminUser(incoming()) &&
+        incoming().createdAt == existing().createdAt;
+      allow delete: if false;
+    }
+  }
+}

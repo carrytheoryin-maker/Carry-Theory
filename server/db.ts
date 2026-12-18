@@ -18,7 +18,7 @@ import {
 
 import type { AdminCredential } from './security.ts';
 
-const CURRENT_CATALOG_VERSION = 27;
+const CURRENT_CATALOG_VERSION = 28;
 
 export interface DatabaseState {
   catalogVersion?: number;

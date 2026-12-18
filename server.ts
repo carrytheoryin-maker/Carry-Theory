@@ -365,7 +365,13 @@ async function startServer(): Promise<void> {
     res.json({
       valid: true,
       code: couponMatch.code,
-      discountPercent: couponMatch.discountPercent,
+      discountType: couponMatch.discountType,
+      ...(typeof couponMatch.discountPercent === 'number'
+        ? { discountPercent: couponMatch.discountPercent }
+        : {}),
+      ...(typeof couponMatch.discountAmount === 'number'
+        ? { discountAmount: couponMatch.discountAmount }
+        : {}),
     });
   });
 
@@ -495,7 +501,12 @@ async function startServer(): Promise<void> {
       subtotal >= db.siteConfig.freeDeliveryThresholdInr ? 0 : db.siteConfig.deliveryFeeInr;
     const preDiscountTotal = subtotal + customisationFee + deliveryCharges;
     const couponDiscount = couponMatch
-      ? Math.round((preDiscountTotal * couponMatch.discountPercent) / 100)
+      ? couponMatch.discountType === 'flat'
+        ? Math.min(preDiscountTotal, Math.max(0, Math.round(couponMatch.discountAmount || 0)))
+        : Math.min(
+            preDiscountTotal,
+            Math.max(0, Math.round((preDiscountTotal * (couponMatch.discountPercent || 0)) / 100))
+          )
       : 0;
     const total = Math.max(0, preDiscountTotal - couponDiscount);
 

@@ -1,0 +1,130 @@
+{
+  "entities": {
+    "InventoryItem": {
+      "title": "InventoryItem",
+      "description": "Live inventory stock record for a Carry Theory product variant.",
+      "type": "object",
+      "properties": {
+        "productId": {
+          "type": "string",
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "variantId": {
+          "type": "string",
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "sku": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "stock": {
+          "type": "integer",
+          "description": "Current available stock units (0-500)."
+        },
+        "catalogVersion": {
+          "type": "integer",
+          "description": "Catalog synchronization version."
+        },
+        "lastOrderRef": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "productId",
+        "variantId",
+        "sku",
+        "stock",
+        "catalogVersion",
+        "lastOrderRef",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StockDeduction": {
+      "title": "StockDeduction",
+      "description": "Atomic non-PII checkout deduction event linking order placement to inventory updates.",
+      "type": "object",
+      "properties": {
+        "orderRef": {
+          "type": "string",
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "itemCount": {
+          "type": "integer",
+          "description": "Number of distinct line items purchased (1-100)."
+        },
+        "totalUnits": {
+          "type": "integer",
+          "description": "Total units deducted across all items (1-500)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "orderRef",
+        "itemCount",
+        "totalUnits",
+        "createdAt"
+      ]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized Carry Theory administrator entry.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "maxLength": 180
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "email",
+        "role",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/inventory/{itemId}": {
+      "schema": {
+        "$ref": "#/entities/InventoryItem"
+      },
+      "description": "Publicly readable live variant stock counts updated atomically during checkout."
+    },
+    "/stockDeductions/{deductionId}": {
+      "schema": {
+        "$ref": "#/entities/StockDeduction"
+      },
+      "description": "Immutable checkout stock deduction audit log containing no customer PII."
+    },
+    "/admins/{uid}": {
+      "schema": {
+        "$ref": "#/entities/AdminUser"
+      },
+      "description": "Admin role mapping documents."
+    }
+  }
+}

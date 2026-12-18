@@ -1,10 +1,15 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import {
   DEFAULT_CATEGORIES,
   DEFAULT_PRODUCTS,
   DEFAULT_REVIEWS,
   DEFAULT_SITE_CONFIG,
 } from '../data/catalog';
+import {
+  applyInventoryMapToProducts,
+  subscribeLiveInventory,
+  toInventoryDocId,
+} from '../firebase';
 import type {
   CartItem,
   Category,
@@ -42,7 +47,7 @@ interface StoreContextValue {
 }
 
 const CART_STORAGE_KEY = 'carry_theory_cart_v1';
-const LOCAL_STOCK_STORAGE_KEY = 'carry_theory_local_stock_v2';
+const LOCAL_STOCK_STORAGE_KEY = 'carry_theory_local_stock_v28';
 
 const StoreContext = createContext<StoreContextValue | null>(null);
 
@@ -68,42 +73,10 @@ function loadLocalStockMap(): Record<string, number> {
   }
 }
 
-function applyLocalStock(productsList: Product[]): Product[] {
+function applyLocalStockFallback(productsList: Product[]): Product[] {
   const stockMap = loadLocalStockMap();
   if (Object.keys(stockMap).length === 0) return productsList;
-
-  return productsList.map((product) => {
-    if (product.variants.length > 0) {
-      const updatedVariants = product.variants.map((variant) => {
-        const key = `${product.id}::${variant.id}`;
-        const savedStock = stockMap[key];
-        if (typeof savedStock === 'number') {
-          const nextStock = Math.max(0, savedStock);
-          return {
-            ...variant,
-            stock: nextStock,
-            available: variant.available && nextStock > 0,
-          };
-        }
-        return variant;
-      });
-      const totalStock = updatedVariants.reduce((sum, v) => sum + v.stock, 0);
-      return {
-        ...product,
-        variants: updatedVariants,
-        stock: totalStock,
-      };
-    }
-
-    const savedProductStock = stockMap[product.id];
-    if (typeof savedProductStock === 'number') {
-      return {
-        ...product,
-        stock: Math.max(0, savedProductStock),
-      };
-    }
-    return product;
-  });
+  return applyInventoryMapToProducts(productsList, stockMap);
 }
 
 export function StoreProvider({ children }: { children: React.ReactNode }) {
@@ -111,8 +84,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [error, setError] = useState<string | null>(null);
   const [siteConfig, setSiteConfig] = useState<SiteConfig | null>(DEFAULT_SITE_CONFIG);
   const [categories, setCategories] = useState<Category[]>(DEFAULT_CATEGORIES);
+
+  const liveInventoryRef = useRef<Record<string, number>>({});
+  const hasLiveSnapshotRef = useRef(false);
+  const baseProductsRef = useRef<Product[]>(DEFAULT_PRODUCTS.filter((p) => p.published));
+
   const [products, setProducts] = useState<Product[]>(() =>
-    applyLocalStock(DEFAULT_PRODUCTS.filter((p) => p.published))
+    applyLocalStockFallback(DEFAULT_PRODUCTS.filter((p) => p.published))
   );
   const [reviews, setReviews] = useState<Review[]>(() =>
     DEFAULT_REVIEWS.filter((r) => r.approved)
@@ -120,6 +98,32 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const [cart, setCart] = useState<CartItem[]>(loadPersistedCart);
   const [cartOpen, setCartOpen] = useState(false);
+
+  const syncCartWithProducts = useCallback((nextProducts: Product[]) => {
+    setCart((prevCart) => {
+      if (prevCart.length === 0) return prevCart;
+      let changed = false;
+      const nextCart = prevCart.map((item) => {
+        const prod = nextProducts.find((p) => p.id === item.productId);
+        if (!prod) return item;
+        const variant = item.variantId
+          ? prod.variants.find((v) => v.id === item.variantId)
+          : undefined;
+        const nextMax = variant
+          ? variant.available
+            ? variant.stock
+            : 0
+          : prod.stock;
+        const nextQty = nextMax > 0 ? Math.min(item.quantity, nextMax) : item.quantity;
+        if (nextMax !== item.maxStock || nextQty !== item.quantity) {
+          changed = true;
+          return { ...item, maxStock: nextMax, quantity: nextQty };
+        }
+        return item;
+      });
+      return changed ? nextCart : prevCart;
+    });
+  }, []);
 
   const refreshStorefront = useCallback(async () => {
     try {
@@ -132,18 +136,44 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       if (data?.siteConfig && Array.isArray(data.products) && Array.isArray(data.categories)) {
         setSiteConfig(data.siteConfig);
         setCategories(data.categories);
-        setProducts(data.products);
+        baseProductsRef.current = data.products;
+        const mergedProducts = hasLiveSnapshotRef.current
+          ? applyInventoryMapToProducts(data.products, liveInventoryRef.current)
+          : applyLocalStockFallback(data.products);
+        setProducts(mergedProducts);
+        syncCartWithProducts(mergedProducts);
         setReviews(Array.isArray(data.reviews) ? data.reviews : DEFAULT_REVIEWS);
         setError(null);
       }
     } catch {
-      // Running in static/offline mode (e.g., Vercel static deployment); bundled defaults remain active
+      // Running in static/offline mode (e.g., Vercel static deployment); bundled defaults + Firestore live stock remain active
     }
-  }, []);
+  }, [syncCartWithProducts]);
 
   useEffect(() => {
     void refreshStorefront();
   }, [refreshStorefront]);
+
+  // Real-time shared Firestore inventory sync across all devices & customers
+  useEffect(() => {
+    const unsubscribe = subscribeLiveInventory(
+      (inventoryMap) => {
+        if (Object.keys(inventoryMap).length === 0) return;
+        hasLiveSnapshotRef.current = true;
+        liveInventoryRef.current = inventoryMap;
+        const merged = applyInventoryMapToProducts(baseProductsRef.current, inventoryMap);
+        setProducts(merged);
+        syncCartWithProducts(merged);
+      },
+      (err) => {
+        setError(err.message);
+      }
+    );
+
+    return () => {
+      unsubscribe();
+    };
+  }, [syncCartWithProducts]);
 
   useEffect(() => {
     try {
@@ -167,7 +197,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
               .reduce((sum, m) => sum + m.quantity, 0);
             if (qty <= 0) return variant;
             const nextStock = Math.max(0, variant.stock - qty);
-            stockMap[`${product.id}::${variant.id}`] = nextStock;
+            const docId = toInventoryDocId(product.id, variant.id);
+            stockMap[docId] = nextStock;
+            if (hasLiveSnapshotRef.current) {
+              liveInventoryRef.current[docId] = nextStock;
+            }
             return {
               ...variant,
               stock: nextStock,
@@ -183,7 +217,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
         const qty = matchingItems.reduce((sum, m) => sum + m.quantity, 0);
         const nextStock = Math.max(0, product.stock - qty);
-        stockMap[product.id] = nextStock;
+        const docId = toInventoryDocId(product.id);
+        stockMap[docId] = nextStock;
+        if (hasLiveSnapshotRef.current) {
+          liveInventoryRef.current[docId] = nextStock;
+        }
         return {
           ...product,
           stock: nextStock,
@@ -202,7 +240,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const addToCart = useCallback(
     (product: Product, variant?: ProductVariant, quantity = 1, openDrawer = true) => {
       const activeVariant =
-        variant || (product.variants.length > 0 ? product.variants.find((v) => v.available && v.stock > 0) || product.variants[0] : undefined);
+        variant ||
+        (product.variants.length > 0
+          ? product.variants.find((v) => v.available && v.stock > 0) || product.variants[0]
+          : undefined);
       const maxStock = activeVariant ? activeVariant.stock : product.stock;
       if (maxStock <= 0 || (activeVariant && !activeVariant.available)) {
         return;
@@ -218,7 +259,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         if (existing) {
           return prev.map((item) =>
             item.key === key
-              ? { ...item, quantity: Math.min(maxStock, item.quantity + quantity) }
+              ? { ...item, maxStock, quantity: Math.min(maxStock, item.quantity + quantity) }
               : item
           );
         }

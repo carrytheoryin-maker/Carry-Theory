@@ -3,8 +3,14 @@ import { Link } from 'react-router-dom';
 import { Banknote, Check, Copy, ShieldCheck, Smartphone, Sparkles, Tag, X } from 'lucide-react';
 import { SafeImage } from '../components/SafeImage';
 import { useStore } from '../context/StoreContext';
+import { commitInventoryOrderToFirestore } from '../firebase';
 import type { Order } from '../types';
-import { normalizeCouponInput, validatePrivateCouponOffline } from '../utils/coupon';
+import {
+  computeCouponDiscount,
+  normalizeCouponInput,
+  validatePrivateCouponOffline,
+  type VerifiedCoupon,
+} from '../utils/coupon';
 import { formatINR, usePageSeo } from '../utils/format';
 import { syncOrderToGoogleSheet } from '../utils/googleSheetsWebhook';
 import {
@@ -37,7 +43,7 @@ export function CheckoutPage() {
   });
   const [wantsCustomisation, setWantsCustomisation] = useState(false);
   const [couponInput, setCouponInput] = useState('');
-  const [appliedCoupon, setAppliedCoupon] = useState<{ code: string; discountPercent: number } | null>(null);
+  const [appliedCoupon, setAppliedCoupon] = useState<VerifiedCoupon | null>(null);
   const [couponError, setCouponError] = useState('');
   const [validatingCoupon, setValidatingCoupon] = useState(false);
   const [paymentMode, setPaymentMode] = useState<'cod' | 'upi'>('cod');
@@ -72,17 +78,13 @@ export function CheckoutPage() {
   const customisationCharges = hasCustomisableItem && wantsCustomisation ? totalCustomisationAmount : 0;
   const deliveryCharges = cartSubtotal === 0 || cartSubtotal >= threshold ? 0 : fee;
   const preDiscountTotal = cartSubtotal + customisationCharges + deliveryCharges;
-  const couponDiscount = appliedCoupon
-    ? Math.round((preDiscountTotal * appliedCoupon.discountPercent) / 100)
-    : 0;
+  const couponDiscount = computeCouponDiscount(preDiscountTotal, appliedCoupon);
   const finalTotal = Math.max(0, preDiscountTotal - couponDiscount);
 
   const accountHolderName = siteConfig?.upiDetails?.accountHolderName || 'Sayam Nahta';
   const upiPhoneNumber = siteConfig?.upiDetails?.phoneNumber || '7300004000';
 
-  const verifyCouponCode = async (
-    rawCode: string
-  ): Promise<{ code: string; discountPercent: number } | null> => {
+  const verifyCouponCode = async (rawCode: string): Promise<VerifiedCoupon | null> => {
     const normalized = normalizeCouponInput(rawCode);
     if (!normalized) return null;
 
@@ -110,9 +112,13 @@ export function CheckoutPage() {
       return null;
     }
 
+    const discountType = data.discountType === 'flat' ? 'flat' : 'percent';
     return {
       code: String(data.code || normalized),
-      discountPercent: Number(data.discountPercent) || 0,
+      discountType,
+      ...(discountType === 'flat'
+        ? { discountAmount: Number(data.discountAmount) || 0 }
+        : { discountPercent: Number(data.discountPercent) || 0 }),
     };
   };
 
@@ -163,14 +169,12 @@ export function CheckoutPage() {
   const buildLocalOrder = (
     cleanForm: typeof form,
     cleanUpiRef: string,
-    verifiedCoupon: { code: string; discountPercent: number } | null
+    verifiedCoupon: VerifiedCoupon | null
   ): Order => {
     const customRequested = hasCustomisableItem && wantsCustomisation;
     const customFee = customRequested ? totalCustomisationAmount : 0;
     const preDiscount = cartSubtotal + customFee + deliveryCharges;
-    const discountAmount = verifiedCoupon
-      ? Math.round((preDiscount * verifiedCoupon.discountPercent) / 100)
-      : 0;
+    const discountAmount = computeCouponDiscount(preDiscount, verifiedCoupon);
     const computedTotal = Math.max(0, preDiscount - discountAmount);
 
     const localOrder: Order = {
@@ -274,6 +278,9 @@ export function CheckoutPage() {
         setCouponError('');
       }
 
+      // Atomically verify & deduct shared Firestore inventory across all visitors
+      await commitInventoryOrderToFirestore(orderItemsPayload);
+
       let res: Response | null = null;
       try {
         res = await fetch('/api/orders', {
@@ -311,6 +318,7 @@ export function CheckoutPage() {
       if (!data.syncedServerSide) {
         await syncOrderToGoogleSheet(confirmed);
       }
+      decrementLocalStock(orderItemsPayload);
       clearCart();
       await refreshStorefront();
       setConfirmedOrder(confirmed);
@@ -691,7 +699,10 @@ export function CheckoutPage() {
                   <p className="flex items-center gap-2 text-xs text-emerald-300">
                     <Check className="h-3.5 w-3.5 shrink-0" />
                     <span>
-                      Coupon <strong>{appliedCoupon.code}</strong> applied — {appliedCoupon.discountPercent}% off your final bill (-{formatINR(couponDiscount)}).
+                      Coupon <strong>{appliedCoupon.code}</strong> applied —{' '}
+                      {appliedCoupon.discountType === 'flat'
+                        ? `${formatINR(appliedCoupon.discountAmount ?? couponDiscount)} off your final bill (-${formatINR(couponDiscount)}).`
+                        : `${appliedCoupon.discountPercent ?? 0}% off your final bill (-${formatINR(couponDiscount)}).`}
                     </span>
                   </p>
                 )}
@@ -870,7 +881,11 @@ export function CheckoutPage() {
                 {appliedCoupon && couponDiscount > 0 && (
                   <div className="flex items-center justify-between text-emerald-300">
                     <span>
-                      Coupon ({appliedCoupon.code} · {appliedCoupon.discountPercent}% off)
+                      Coupon ({appliedCoupon.code} ·{' '}
+                      {appliedCoupon.discountType === 'flat'
+                        ? `${formatINR(appliedCoupon.discountAmount ?? couponDiscount)} off`
+                        : `${appliedCoupon.discountPercent ?? 0}% off`}
+                      )
                     </span>
                     <span className="tabular-nums">-{formatINR(couponDiscount)}</span>
                   </div>

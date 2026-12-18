@@ -1,5 +1,12 @@
 import { sanitizeText } from './sanitize';
 
+export interface VerifiedCoupon {
+  code: string;
+  discountType: 'percent' | 'flat';
+  discountPercent?: number;
+  discountAmount?: number;
+}
+
 interface OfflineCouponRule {
   sha256Hex: string;
   discountPercent: number;
@@ -9,6 +16,12 @@ const OFFLINE_PRIVATE_COUPON_RULES: OfflineCouponRule[] = [
   {
     sha256Hex: '0193159e9397ce0c0512797672907d4fcaebb58eb60736c5bbaab002486958dd',
     discountPercent: 20,
+  },
+];
+
+const OFFLINE_SPECIAL_PREFIX_RULES = [
+  {
+    sha256Hex: '355065c2b74afb962431b2aab99b53e27b67bbf462b696b60ef0d5d6ee58f6d3',
   },
 ];
 
@@ -93,14 +106,48 @@ export function normalizeCouponInput(rawCode: string): string {
   return sanitizeText(rawCode, 64).replace(/\s+/g, '').toUpperCase();
 }
 
-export function validatePrivateCouponOffline(
-  rawCode: string
-): { code: string; discountPercent: number } | null {
+export function computeCouponDiscount(
+  preDiscountTotal: number,
+  coupon: VerifiedCoupon | null | undefined
+): number {
+  if (!coupon || preDiscountTotal <= 0) return 0;
+  if (coupon.discountType === 'flat') {
+    const rawAmount = Number(coupon.discountAmount) || 0;
+    return Math.min(preDiscountTotal, Math.max(0, Math.round(rawAmount)));
+  }
+  const pct = Number(coupon.discountPercent) || 0;
+  return Math.min(preDiscountTotal, Math.max(0, Math.round((preDiscountTotal * pct) / 100)));
+}
+
+export function validatePrivateCouponOffline(rawCode: string): VerifiedCoupon | null {
   const normalized = normalizeCouponInput(rawCode);
-  if (!normalized || !/^[A-Z0-9_-]{2,64}$/.test(normalized)) {
+  if (!normalized || !/^[A-Z0-9_@-]{2,64}$/.test(normalized)) {
     return null;
   }
+
+  const atIdx = normalized.indexOf('@');
+  if (atIdx !== -1) {
+    const prefix = normalized.slice(0, atIdx + 1);
+    const suffix = normalized.slice(atIdx + 1);
+    if (!/^[1-9]\d{0,5}$/.test(suffix)) {
+      return null;
+    }
+    const prefixHashHex = sha256HexSync(prefix);
+    const prefixMatch = OFFLINE_SPECIAL_PREFIX_RULES.find(
+      (rule) => rule.sha256Hex === prefixHashHex
+    );
+    return prefixMatch
+      ? {
+          code: normalized,
+          discountType: 'flat',
+          discountAmount: Number(suffix),
+        }
+      : null;
+  }
+
   const hashHex = sha256HexSync(normalized);
   const match = OFFLINE_PRIVATE_COUPON_RULES.find((rule) => rule.sha256Hex === hashHex);
-  return match ? { code: normalized, discountPercent: match.discountPercent } : null;
+  return match
+    ? { code: normalized, discountType: 'percent', discountPercent: match.discountPercent }
+    : null;
 }
