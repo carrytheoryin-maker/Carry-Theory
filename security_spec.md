@@ -2,7 +2,7 @@
 
 ## 1. Data Invariants
 1. **Default-Deny Baseline**: Every path not explicitly matched is denied (`allow read, write: if false`).
-2. **Allowlisted Inventory Keys Only**: `/inventory/{itemId}` accepts `create` only for the exact 18 Carry Theory product/variant document IDs (`isValidInventoryKey(itemId)`) at `catalogVersion == 28` with integer `stock` bounded in `[0, 500]`.
+2. **Allowlisted Inventory Keys Only**: `/inventory/{itemId}` accepts `create` only for the exact 19 Carry Theory product/variant document IDs (`isValidInventoryKey(itemId)`) at `catalogVersion == 28` with integer `stock` bounded in `[0, 500]`.
 3. **Monotonic Stock Decrement on Checkout**: Public `update` on `/inventory/{itemId}` may ONLY mutate `['stock', 'updatedAt', 'lastOrderRef']`, must satisfy `0 <= incoming().stock < existing().stock` and `existing().stock - incoming().stock <= 100`, must preserve `catalogVersion`, `productId`, `variantId`, `sku`, and `createdAt`, and must prove an atomic checkout record via `existsAfter(/databases/$(database)/documents/stockDeductions/$(incoming().lastOrderRef))`.
 4. **Restocking / Admin Privilege Isolation**: Increasing `stock` or altering `/admins/{uid}` is restricted strictly to `isAdmin()` (requiring `request.auth != null && request.auth.token.email_verified == true` and either explicit admin doc or verified bootstrapped email `carrytheoryin@gmail.com`).
 5. **Immutable Audit Trail & Zero PII**: `/stockDeductions/{deductionId}` stores zero customer PII (`orderRef`, `itemCount`, `totalUnits`, `createdAt == request.time`), rejects updates and deletes (`allow update, delete: if false`), and restricts reads (`get`, `list`) to `isAdmin()`.

@@ -604,13 +604,13 @@ export const DEFAULT_PRODUCTS: Product[] = [
     published: true,
     customisable: true,
     shortDescription:
-      'Enjoy your favourite beverages on the go with the Carry Theory 510 ml Travel Mug. Featuring a comfortable ergonomic grip, secure lid, and minimalist design in White or Blue.',
+      'Enjoy your favourite beverages on the go with the Carry Theory 510 ml Travel Mug. Featuring a comfortable ergonomic grip, secure lid, and minimalist design in White, Blue, or Black.',
     description:
-      'Upgrade your everyday coffee and tea experience with the Carry Theory 510 ml Travel Mug. Available in refined White and Blue finishes, this spacious travel mug is engineered for longer commutes, busy workdays, and travel.\n\nWith a generous 510 ml capacity and insulated stainless steel construction, it helps keep your coffee, tea, or cold beverages at the right temperature throughout the day.\n\nComplete with an ergonomic anti-slip grip and a practical lid, this mug is also customisable when you opt in at checkout.',
+      'Upgrade your everyday coffee and tea experience with the Carry Theory 510 ml Travel Mug. Available in refined White, Blue, and Black finishes, this spacious travel mug is engineered for longer commutes, busy workdays, and travel.\n\nWith a generous 510 ml capacity and insulated stainless steel construction, it helps keep your coffee, tea, or cold beverages at the right temperature throughout the day.\n\nComplete with an ergonomic anti-slip grip and a practical lid, this mug is also customisable when you opt in at checkout.',
     specifications: [
       { label: 'Brand', value: 'Carry Theory' },
       { label: 'Capacity', value: '510 ml' },
-      { label: 'Colours', value: 'White, Blue' },
+      { label: 'Colours', value: 'White, Blue, Black' },
       { label: 'Material', value: 'Insulated Stainless Steel' },
       { label: 'Grip', value: 'Ergonomic Grip' },
       { label: 'Lid', value: 'Convenient Lid Design' },
@@ -625,6 +625,10 @@ export const DEFAULT_PRODUCTS: Product[] = [
       {
         url: '/assets/aistudio/DSC_5007_f05b20d9.JPG',
         alt: 'Carry Theory Travel Mug 510ml in White',
+      },
+      {
+        url: '/assets/aistudio/Matte_Black_Tumbler_Among_Sunlit_Greenery_a5eb2e2a.png',
+        alt: 'Carry Theory Travel Mug 510ml in Matte Black among sunlit greenery',
       },
       {
         url: '/assets/aistudio/file_00000000bf788208b2a7bc531b8cec80_72d594f7.png',
@@ -643,8 +647,8 @@ export const DEFAULT_PRODUCTS: Product[] = [
         alt: 'Carry Theory Travel Mug 510ml in White outdoors',
       },
       {
-        url: '/assets/aistudio/Modern_Travel_Mug_Product_Poster_f401be4a.png',
-        alt: 'Carry Theory Travel Mug 510ml key features and White and Blue colours',
+        url: '/assets/aistudio/1000200036_874cb0a9.png',
+        alt: 'Carry Theory Travel Mug 510ml key features and White, Blue, and Black colours',
       },
     ],
     variants: [
@@ -672,14 +676,27 @@ export const DEFAULT_PRODUCTS: Product[] = [
         available: true,
         imageUrl: '/assets/aistudio/file_00000000bf788208b2a7bc531b8cec80_72d594f7.png',
       },
+      {
+        id: 'var-tmg510-black',
+        label: '510ml - Black',
+        colorName: 'Black',
+        colorHex: '#151515',
+        size: '510 ml',
+        price: 449,
+        sku: 'CT-TMG-510-BLK',
+        stock: 50,
+        available: true,
+        imageUrl: '/assets/aistudio/Matte_Black_Tumbler_Among_Sunlit_Greenery_a5eb2e2a.png',
+      },
     ],
-    stock: 10,
+    stock: 60,
     rating: 4.8,
     reviewCount: 58,
     tags: [
       'Carry Theory',
       'White Travel Mug',
       'Blue Travel Mug',
+      'Black Travel Mug',
       '510 ml Travel Mug',
       'Insulated Travel Mug',
       'Stainless Steel Mug',

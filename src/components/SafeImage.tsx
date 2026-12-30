@@ -36,6 +36,7 @@ export function SafeImage({
   onDimensionsLoad,
 }: SafeImageProps) {
   const [failed, setFailed] = useState(false);
+  const [webpFailed, setWebpFailed] = useState(false);
   const [autoFitClass, setAutoFitClass] = useState<'object-cover' | 'object-contain'>(
     fitMode === 'contain' ? 'object-contain' : 'object-cover'
   );
@@ -43,6 +44,7 @@ export function SafeImage({
 
   useEffect(() => {
     setFailed(false);
+    setWebpFailed(false);
     if (fitMode === 'contain') {
       setAutoFitClass('object-contain');
     } else if (fitMode === 'cover' || !fitMode) {
@@ -107,12 +109,18 @@ export function SafeImage({
       fetchPriority={fetchPriority}
       style={style}
       onLoad={(e) => handleMeasure(e.currentTarget)}
-      onError={() => setFailed(true)}
+      onError={() => {
+        if (webpSrc && !webpFailed) {
+          setWebpFailed(true);
+        } else {
+          setFailed(true);
+        }
+      }}
       className={resolvedClassName}
     />
   );
 
-  if (webpSrc) {
+  if (webpSrc && !webpFailed) {
     return (
       <picture className="contents">
         <source srcSet={webpSrc} type="image/webp" />

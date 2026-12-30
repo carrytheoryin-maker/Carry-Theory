@@ -44,6 +44,7 @@ service cloud.firestore {
         'prod-travel-mug-380__var-tmg380-white',
         'prod-travel-mug-510__var-tmg510-white',
         'prod-travel-mug-510__var-tmg510-blue',
+        'prod-travel-mug-510__var-tmg510-black',
         'prod-ceramic-mug__var-cer-black',
         'prod-magsafe-wallet__var-msw-black',
         'prod-magsafe-wallet__var-msw-green',
@@ -138,7 +139,7 @@ service cloud.firestore {
       allow get: if isValidInventoryKey(itemId);
       allow list: if resource.data.catalogVersion == 28;
 
-      // Initial seed creation restricted strictly to the 18 known catalog SKUs
+      // Initial seed creation restricted strictly to the 19 known catalog SKUs
       allow create: if isValidInventoryKey(itemId) &&
         isValidInventoryItem(incoming(), itemId) &&
         incoming().stock <= 100 &&
