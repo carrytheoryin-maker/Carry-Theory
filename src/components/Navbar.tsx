@@ -98,7 +98,7 @@ export function Navbar() {
                   </span>
                   <span aria-hidden="true" className="text-[#C6A77A]/60">·</span>
                   <span className="inline-flex items-center gap-2 text-[#F5E6C8]">
-                    <span>No Code Needed — While Gift Stock Lasts</span>
+                    <span>Offer Valid for a Limited Period of Time</span>
                   </span>
                   <span aria-hidden="true" className="text-[#C6A77A]/60">·</span>
                 </div>

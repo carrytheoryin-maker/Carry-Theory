@@ -42,7 +42,7 @@ export function FreeGiftOfferSection() {
               <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] font-medium uppercase tracking-[0.22em] text-[#C6A77A]">
                 <span>Complimentary With Any Order</span>
                 <span aria-hidden="true">·</span>
-                <span>{giftInStock ? 'While Stock Lasts' : 'Restocking Soon'}</span>
+                <span>{giftInStock ? 'Limited Period Offer' : 'Restocking Soon'}</span>
               </div>
 
               <h2
@@ -56,7 +56,8 @@ export function FreeGiftOfferSection() {
                 Order any tumbler, wallet, mug, or focus clock today and we will include our bestselling{' '}
                 <strong className="font-semibold text-[#F5F3EF]">White 380ml Insulated Travel Mug</strong>{' '}
                 worth <span className="tabular-nums text-[#F5F3EF]">{formatINR(FREE_GIFT_VALUE_INR)}</span>{' '}
-                completely free. Added automatically at checkout—no minimum cart value, no code to enter.
+                completely free. Added automatically at checkout—no minimum cart value, no code to enter.{' '}
+                <span className="text-[#F5E6C8]">Offer is valid for a limited period of time.</span>
               </p>
             </div>
 
@@ -100,7 +101,7 @@ export function FreeGiftOfferSection() {
             <span aria-hidden="true" className="text-[#F5F3EF]/25">·</span>
             <span className="text-xs font-medium text-[#F5E6C8]">
               {giftInStock
-                ? `Only ${remainingStock} complimentary ${remainingStock === 1 ? 'mug' : 'mugs'} remaining`
+                ? `Only ${remainingStock} complimentary ${remainingStock === 1 ? 'mug' : 'mugs'} remaining · Limited period`
                 : 'Complimentary gift stock is currently exhausted'}
             </span>
           </div>
