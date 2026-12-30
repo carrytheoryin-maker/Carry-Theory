@@ -142,6 +142,7 @@ export interface OrderItem {
   price: number;
   quantity: number;
   image: string;
+  isFreeGift?: boolean;
 }
 
 export interface Order {

@@ -102,8 +102,8 @@
   }
 }
 
-/* Christmas moving announcement banner */
-@keyframes ct-christmas-marquee {
+/* Announcement moving marquee banner */
+@keyframes ct-announcement-marquee {
   0% {
     transform: translate3d(0, 0, 0);
   }
@@ -116,7 +116,7 @@
   display: flex;
   width: max-content;
   will-change: transform;
-  animation: ct-christmas-marquee 30s linear infinite;
+  animation: ct-announcement-marquee 28s linear infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {

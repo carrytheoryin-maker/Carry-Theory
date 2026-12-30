@@ -43,7 +43,9 @@ export async function syncOrderToGoogleSheet(order: Order): Promise<boolean> {
   const itemsSummary = order.items
     .map(
       (item) =>
-        `${sanitizeText(item.productName, 140)}${item.variantLabel ? ` (${sanitizeText(item.variantLabel, 80)})` : ''} x${item.quantity} [INR ${item.price}]`
+        `${sanitizeText(item.productName, 140)}${item.variantLabel ? ` (${sanitizeText(item.variantLabel, 80)})` : ''} x${item.quantity} [${
+          item.isFreeGift ? 'FREE GIFT' : `INR ${item.price}`
+        }]`
     )
     .join(' | ');
 

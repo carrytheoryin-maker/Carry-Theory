@@ -27,6 +27,12 @@ import {
   verifyPrivateCouponCode,
 } from './server/security.ts';
 import type { Enquiry, Order, OrderItem } from './src/types.ts';
+import {
+  FREE_GIFT_PRODUCT_ID,
+  FREE_GIFT_VARIANT_ID,
+  buildFreeGiftOrderItem,
+  isOrderEligibleForFreeGift,
+} from './src/utils/freeGift.ts';
 
 dotenv.config();
 
@@ -527,6 +533,18 @@ async function startServer(): Promise<void> {
         }
       }
 
+      // Authoritatively attach 1 complimentary 380ml White Travel Mug per order if stock permits
+      const finalOrderItems: OrderItem[] = [...verifiedItems];
+      if (isOrderEligibleForFreeGift(dbState.products, verifiedItems)) {
+        const giftProduct = dbState.products.find(
+          (p) => p.id === FREE_GIFT_PRODUCT_ID && p.published
+        );
+        const giftVariant = giftProduct?.variants.find((v) => v.id === FREE_GIFT_VARIANT_ID);
+        finalOrderItems.push(
+          buildFreeGiftOrderItem(giftVariant?.imageUrl || giftProduct?.images[0]?.url)
+        );
+      }
+
       dbState.orderCounter += 1;
       const orderNumber = `CT-2026-${dbState.orderCounter}`;
       const order: Order = {
@@ -539,7 +557,7 @@ async function startServer(): Promise<void> {
         city,
         state,
         pinCode,
-        items: verifiedItems,
+        items: finalOrderItems,
         subtotal,
         customisationRequested: applyCustomisation,
         customisationFee,
@@ -553,7 +571,7 @@ async function startServer(): Promise<void> {
         createdAt: new Date().toISOString(),
       };
 
-      for (const item of verifiedItems) {
+      for (const item of finalOrderItems) {
         const prod = dbState.products.find((p) => p.id === item.productId);
         if (prod) {
           if (item.variantId) {
@@ -576,7 +594,9 @@ async function startServer(): Promise<void> {
     const itemsSummary = createdOrder.items
       .map(
         (item) =>
-          `${item.productName}${item.variantLabel ? ` (${item.variantLabel})` : ''} x${item.quantity} [INR ${item.price}]`
+          `${item.productName}${item.variantLabel ? ` (${item.variantLabel})` : ''} x${item.quantity} [${
+            item.isFreeGift ? 'FREE GIFT' : `INR ${item.price}`
+          }]`
       )
       .join(' | ');
 

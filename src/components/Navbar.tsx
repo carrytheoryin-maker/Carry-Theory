@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { Gift, Menu, Search, ShoppingBag, Snowflake, Truck, X } from 'lucide-react';
+import { Gift, Menu, Search, ShoppingBag, Truck, X } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { BrandLogo } from './BrandLogo';
 
@@ -66,52 +66,45 @@ export function Navbar() {
     <>
       <div className="fixed top-0 left-0 right-0 z-40">
         {isHomepage && (
-          <Link
-            to="/shop"
-            aria-label={`Christmas Sale is Live — Free delivery on orders above ₹${freeDeliveryThreshold}`}
-            className="ct-marquee-wrapper relative block h-9 w-full overflow-hidden border-b border-[#C6A77A]/45 bg-gradient-to-r from-[#0D291C] via-[#7D1924] to-[#0D291C] text-[#F5F3EF] focus-visible:outline-offset-[-2px]"
+          <a
+            href="#free-gift-offer"
+            aria-label={`Get a free travel mug on your purchase — Free delivery on orders above ₹${freeDeliveryThreshold}`}
+            className="ct-marquee-wrapper relative block h-9 w-full overflow-hidden border-b border-[#C6A77A]/40 bg-[#14110D] text-[#F5F3EF] focus-visible:outline-offset-[-2px]"
           >
-            {/* Subtle festive champagne gold shimmer top edge */}
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-[#E5C99B]/65 to-transparent"
+              className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-[#C6A77A]/60 to-transparent"
             />
             <div className="ct-marquee-track h-full items-center">
               {[0, 1].map((dupIdx) => (
                 <div
                   key={dupIdx}
                   aria-hidden={dupIdx === 1}
-                  className="flex shrink-0 items-center gap-5 sm:gap-10 pr-5 sm:pr-10 text-[10px] sm:text-[11px] font-medium uppercase tracking-[0.16em] sm:tracking-[0.2em] whitespace-nowrap"
+                  className="flex shrink-0 items-center gap-6 sm:gap-10 pr-6 sm:pr-10 text-[10px] sm:text-[11px] font-medium uppercase tracking-[0.16em] sm:tracking-[0.2em] whitespace-nowrap"
                 >
                   <span className="inline-flex items-center gap-2 text-[#F5E6C8]">
-                    <Snowflake className="h-3.5 w-3.5 text-[#E5C99B] shrink-0" strokeWidth={1.75} />
-                    <span>Christmas Sale is Live</span>
+                    <Gift className="h-3.5 w-3.5 text-[#C6A77A] shrink-0" strokeWidth={1.75} />
+                    <span>Get a Free Travel Mug on Your Purchase</span>
                   </span>
-                  <span aria-hidden="true" className="text-[#C6A77A]/70">✦</span>
-                  <span className="inline-flex items-center gap-2 text-[#F5F3EF]">
-                    <Truck className="h-3.5 w-3.5 text-[#E5C99B] shrink-0" strokeWidth={1.75} />
+                  <span aria-hidden="true" className="text-[#C6A77A]/60">·</span>
+                  <span className="inline-flex items-center gap-2 text-[#F5E6C8]">
+                    <Truck className="h-3.5 w-3.5 text-[#C6A77A] shrink-0" strokeWidth={1.75} />
                     <span>Free Delivery Above ₹{freeDeliveryThreshold}</span>
                   </span>
-                  <span aria-hidden="true" className="text-[#C6A77A]/70">✦</span>
-                  <span className="inline-flex items-center gap-2 text-[#F5E6C8]">
-                    <Gift className="h-3.5 w-3.5 text-[#E5C99B] shrink-0" strokeWidth={1.75} />
-                    <span>Holiday Gifting &amp; Customised Keepsakes</span>
-                  </span>
-                  <span aria-hidden="true" className="text-[#C6A77A]/70">✦</span>
+                  <span aria-hidden="true" className="text-[#C6A77A]/60">·</span>
                   <span className="inline-flex items-center gap-2 text-[#F5F3EF]">
-                    <Snowflake className="h-3.5 w-3.5 text-[#E5C99B] shrink-0" strokeWidth={1.75} />
-                    <span>Christmas Sale is Live</span>
+                    <Gift className="h-3.5 w-3.5 text-[#C6A77A] shrink-0" strokeWidth={1.75} />
+                    <span>Get a Free Travel Mug on Your Purchase</span>
                   </span>
-                  <span aria-hidden="true" className="text-[#C6A77A]/70">✦</span>
+                  <span aria-hidden="true" className="text-[#C6A77A]/60">·</span>
                   <span className="inline-flex items-center gap-2 text-[#F5E6C8]">
-                    <Truck className="h-3.5 w-3.5 text-[#E5C99B] shrink-0" strokeWidth={1.75} />
-                    <span>Free Delivery on Orders Above ₹{freeDeliveryThreshold}</span>
+                    <span>No Code Needed — While Gift Stock Lasts</span>
                   </span>
-                  <span aria-hidden="true" className="text-[#C6A77A]/70">✦</span>
+                  <span aria-hidden="true" className="text-[#C6A77A]/60">·</span>
                 </div>
               ))}
             </div>
-          </Link>
+          </a>
         )}
 
         <header

@@ -1,16 +1,25 @@
 import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Banknote, Check, Copy, ShieldCheck, Smartphone, Sparkles, Tag, X } from 'lucide-react';
+import { Banknote, Check, Copy, Gift, ShieldCheck, Smartphone, Sparkles, Tag, X } from 'lucide-react';
 import { SafeImage } from '../components/SafeImage';
 import { useStore } from '../context/StoreContext';
 import { commitInventoryOrderToFirestore } from '../firebase';
-import type { Order } from '../types';
+import type { Order, OrderItem } from '../types';
 import {
   computeCouponDiscount,
   normalizeCouponInput,
   validatePrivateCouponOffline,
   type VerifiedCoupon,
 } from '../utils/coupon';
+import {
+  FREE_GIFT_NAME,
+  FREE_GIFT_PRODUCT_ID,
+  FREE_GIFT_SHOWCASE_IMAGE,
+  FREE_GIFT_VALUE_INR,
+  FREE_GIFT_VARIANT_ID,
+  buildFreeGiftOrderItem,
+  isOrderEligibleForFreeGift,
+} from '../utils/freeGift';
 import { formatINR, usePageSeo } from '../utils/format';
 import { syncOrderToGoogleSheet } from '../utils/googleSheetsWebhook';
 import {
@@ -70,6 +79,10 @@ export function CheckoutPage() {
   }, [cart, products]);
 
   const hasCustomisableItem = customisableUnits > 0;
+  const freeGiftEligible = useMemo(
+    () => isOrderEligibleForFreeGift(products, cart),
+    [products, cart]
+  );
 
   const fee = siteConfig?.deliveryFeeInr ?? 99;
   const threshold = siteConfig?.freeDeliveryThresholdInr ?? 599;
@@ -177,6 +190,21 @@ export function CheckoutPage() {
     const discountAmount = computeCouponDiscount(preDiscount, verifiedCoupon);
     const computedTotal = Math.max(0, preDiscount - discountAmount);
 
+    const localItems: OrderItem[] = cart.map((item) => ({
+      productId: item.productId,
+      productName: item.name,
+      variantId: item.variantId,
+      variantLabel: item.variantLabel,
+      sku: item.sku,
+      price: item.price,
+      quantity: item.quantity,
+      image: item.image,
+    }));
+
+    if (freeGiftEligible) {
+      localItems.push(buildFreeGiftOrderItem());
+    }
+
     const localOrder: Order = {
       id: `ord-${Date.now()}`,
       orderNumber: `CT-2026-${Math.floor(1000 + Math.random() * 9000)}`,
@@ -187,16 +215,7 @@ export function CheckoutPage() {
       city: cleanForm.city,
       state: cleanForm.state,
       pinCode: cleanForm.pinCode,
-      items: cart.map((item) => ({
-        productId: item.productId,
-        productName: item.name,
-        variantId: item.variantId,
-        variantLabel: item.variantLabel,
-        sku: item.sku,
-        price: item.price,
-        quantity: item.quantity,
-        image: item.image,
-      })),
+      items: localItems,
       subtotal: cartSubtotal,
       customisationRequested: customRequested,
       customisationFee: customFee,
@@ -278,8 +297,19 @@ export function CheckoutPage() {
         setCouponError('');
       }
 
-      // Atomically verify & deduct shared Firestore inventory across all visitors
-      await commitInventoryOrderToFirestore(orderItemsPayload);
+      const stockDeductionLines = freeGiftEligible
+        ? [
+            ...orderItemsPayload,
+            {
+              productId: FREE_GIFT_PRODUCT_ID,
+              variantId: FREE_GIFT_VARIANT_ID,
+              quantity: 1,
+            },
+          ]
+        : orderItemsPayload;
+
+      // Atomically verify & deduct shared Firestore inventory (including the free 380ml White Travel Mug) across all visitors
+      await commitInventoryOrderToFirestore(stockDeductionLines);
 
       let res: Response | null = null;
       try {
@@ -303,7 +333,7 @@ export function CheckoutPage() {
       if (!res || res.status === 404 || res.status === 405 || !contentType.includes('application/json')) {
         const localOrder = buildLocalOrder(cleanForm, cleanUpiRef, activeCoupon);
         await syncOrderToGoogleSheet(localOrder);
-        decrementLocalStock(orderItemsPayload);
+        decrementLocalStock(stockDeductionLines);
         clearCart();
         setConfirmedOrder(localOrder);
         return;
@@ -315,10 +345,21 @@ export function CheckoutPage() {
       }
 
       const confirmed = data.order as Order;
+      const confirmedGiftIncluded = confirmed.items.some((item) => item.isFreeGift);
+      const localStockUpdateLines = confirmedGiftIncluded
+        ? [
+            ...orderItemsPayload,
+            {
+              productId: FREE_GIFT_PRODUCT_ID,
+              variantId: FREE_GIFT_VARIANT_ID,
+              quantity: 1,
+            },
+          ]
+        : orderItemsPayload;
       if (!data.syncedServerSide) {
         await syncOrderToGoogleSheet(confirmed);
       }
-      decrementLocalStock(orderItemsPayload);
+      decrementLocalStock(localStockUpdateLines);
       clearCart();
       await refreshStorefront();
       setConfirmedOrder(confirmed);
@@ -379,10 +420,12 @@ export function CheckoutPage() {
           <div className="border-t border-[#F5F3EF]/12 pt-5 space-y-3 text-sm">
             {confirmedOrder.items.map((item, idx) => (
               <div key={`${item.productId}-${item.variantId || idx}`} className="flex items-center justify-between gap-4">
-                <span className="text-[#F5F3EF]/85">
+                <span className={item.isFreeGift ? 'text-[#F5E6C8]' : 'text-[#F5F3EF]/85'}>
                   {item.productName} {item.variantLabel ? `(${item.variantLabel})` : ''} × {item.quantity}
                 </span>
-                <span className="tabular-nums">{formatINR(item.price * item.quantity)}</span>
+                <span className={`tabular-nums ${item.isFreeGift ? 'text-[#C6A77A] font-semibold uppercase tracking-[0.12em] text-xs' : ''}`}>
+                  {item.isFreeGift ? 'Free' : formatINR(item.price * item.quantity)}
+                </span>
               </div>
             ))}
             {confirmedOrder.customisationRequested && (
@@ -854,7 +897,42 @@ export function CheckoutPage() {
                     </span>
                   </li>
                 ))}
+                {freeGiftEligible && (
+                  <li className="flex items-center gap-4 py-4">
+                    <div className="h-16 w-16 shrink-0 bg-[#151515] border border-[#C6A77A]/40 overflow-hidden">
+                      <SafeImage
+                        src={FREE_GIFT_SHOWCASE_IMAGE}
+                        alt="Free 380ml White Travel Mug"
+                        className="h-full w-full object-cover"
+                      />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-[10px] font-medium uppercase tracking-[0.18em] text-[#C6A77A]">
+                        Free Gift Included
+                      </p>
+                      <p className="text-sm font-medium text-[#F5F3EF] truncate">{FREE_GIFT_NAME}</p>
+                      <p className="text-xs text-[#F5F3EF]/55">380ml - White · Qty 1</p>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <span className="block tabular-nums text-[11px] text-[#F5F3EF]/40 line-through">
+                        {formatINR(FREE_GIFT_VALUE_INR)}
+                      </span>
+                      <span className="text-xs font-semibold uppercase tracking-[0.14em] text-[#C6A77A]">
+                        Free
+                      </span>
+                    </div>
+                  </li>
+                )}
               </ul>
+
+              {freeGiftEligible && (
+                <div className="flex items-start gap-2.5 border border-[#C6A77A]/30 bg-[#0B0B0B] px-4 py-3 text-xs text-[#F5E6C8]">
+                  <Gift className="h-4 w-4 text-[#C6A77A] shrink-0 mt-0.5" />
+                  <span>
+                    Your complimentary <strong>380ml White Travel Mug</strong> (worth {formatINR(FREE_GIFT_VALUE_INR)}) is included free with this order.
+                  </span>
+                </div>
+              )}
 
               <div className="border-t border-[#F5F3EF]/12 pt-5 space-y-3 text-sm">
                 <div className="flex items-center justify-between text-[#F5F3EF]/70">

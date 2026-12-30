@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { motion, useReducedMotion } from 'motion/react';
 import { FlashlightHero } from '../components/FlashlightHero';
+import { FreeGiftOfferSection } from '../components/FreeGiftOfferSection';
 import { ProductCard } from '../components/ProductCard';
 import { SafeImage } from '../components/SafeImage';
 import { useStore } from '../context/StoreContext';
@@ -151,7 +152,10 @@ export function HomePage() {
       {/* 1. Signature Interactive Flashlight Hero */}
       <FlashlightHero siteConfig={siteConfig} />
 
-      {/* 2. Shop By Category (Explore the Collection) */}
+      {/* 2. Complimentary Free 380ml Travel Mug Offer */}
+      <FreeGiftOfferSection />
+
+      {/* 3. Shop By Category (Explore the Collection) */}
       <section
         id="categories"
         className="border-t border-[#F5F3EF]/10 bg-[#0E0E0E] py-12 sm:py-20 lg:py-24"

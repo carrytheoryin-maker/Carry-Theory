@@ -217,8 +217,8 @@ export function FlashlightHero({ siteConfig }: FlashlightHeroProps) {
 
       {/* Desktop Scroll Indicator */}
       <a
-        href="#brand-positioning"
-        aria-label="Scroll to brand positioning"
+        href="#free-gift-offer"
+        aria-label="Scroll to free travel mug offer"
         className="absolute bottom-5 left-1/2 -translate-x-1/2 z-10 hidden md:flex flex-col items-center gap-1 text-[10px] uppercase tracking-[0.26em] text-[#F5F3EF]/65 hover:text-[#C6A77A] transition-colors"
       >
         <span>Scroll</span>

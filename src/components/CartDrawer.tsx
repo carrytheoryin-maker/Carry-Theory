@@ -1,12 +1,19 @@
 import { Link, useNavigate } from 'react-router-dom';
-import { Minus, Plus, Trash2, X } from 'lucide-react';
+import { Gift, Minus, Plus, Trash2, X } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
+import {
+  FREE_GIFT_NAME,
+  FREE_GIFT_SHOWCASE_IMAGE,
+  FREE_GIFT_VALUE_INR,
+  isOrderEligibleForFreeGift,
+} from '../utils/freeGift';
 import { formatINR } from '../utils/format';
 import { SafeImage } from './SafeImage';
 
 export function CartDrawer() {
   const {
     siteConfig,
+    products,
     cart,
     cartCount,
     cartSubtotal,
@@ -21,6 +28,7 @@ export function CartDrawer() {
 
   const threshold = siteConfig?.freeDeliveryThresholdInr ?? 599;
   const remainingForFreeShipping = Math.max(0, threshold - cartSubtotal);
+  const freeGiftEligible = isOrderEligibleForFreeGift(products, cart);
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
@@ -57,17 +65,23 @@ export function CartDrawer() {
           </button>
         </div>
 
-        {/* Shipping Eligibility Note */}
+        {/* Gift & Shipping Eligibility Note */}
         {cart.length > 0 && (
-          <div className="border-b border-[#F5F3EF]/10 bg-[#121212] px-6 py-3 text-xs text-[#F5F3EF]/75">
+          <div className="border-b border-[#F5F3EF]/10 bg-[#121212] px-6 py-3 space-y-1.5 text-xs text-[#F5F3EF]/75">
+            {freeGiftEligible && (
+              <p className="flex items-center gap-2 text-[#F5E6C8]">
+                <Gift className="h-3.5 w-3.5 text-[#C6A77A] shrink-0" />
+                <span>Free 380ml White Travel Mug unlocked (₹{FREE_GIFT_VALUE_INR} value).</span>
+              </p>
+            )}
             {remainingForFreeShipping === 0 ? (
-              <span className="text-[#C6A77A]">
+              <p className="text-[#C6A77A]">
                 Your order qualifies for complimentary pan-India shipping.
-              </span>
+              </p>
             ) : (
-              <span>
+              <p>
                 Add <span className="tabular-nums text-[#C6A77A]">{formatINR(remainingForFreeShipping)}</span> more for complimentary shipping.
-              </span>
+              </p>
             )}
           </div>
         )}
@@ -165,6 +179,42 @@ export function CartDrawer() {
                   </div>
                 </li>
               ))}
+              {freeGiftEligible && (
+                <li className="flex gap-4 py-5">
+                  <Link
+                    to="/products/travel-mug-380ml"
+                    onClick={() => setCartOpen(false)}
+                    className="h-24 w-24 shrink-0 overflow-hidden bg-[#111111] border border-[#C6A77A]/35"
+                  >
+                    <SafeImage
+                      src={FREE_GIFT_SHOWCASE_IMAGE}
+                      alt="Free Travel Mug 380ml White"
+                      fitMode="auto"
+                      targetRatio={1}
+                      className="h-full w-full"
+                    />
+                  </Link>
+                  <div className="flex flex-1 flex-col justify-between min-w-0">
+                    <div>
+                      <p className="text-[10px] font-medium uppercase tracking-[0.18em] text-[#C6A77A]">
+                        Complimentary Gift
+                      </p>
+                      <p className="mt-0.5 truncate text-sm font-medium text-[#F5F3EF]">
+                        {FREE_GIFT_NAME}
+                      </p>
+                      <p className="mt-0.5 text-xs text-[#F5F3EF]/55">380ml - White · Qty 1</p>
+                    </div>
+                    <div className="mt-2 flex items-center justify-end gap-2">
+                      <span className="tabular-nums text-xs text-[#F5F3EF]/40 line-through">
+                        {formatINR(FREE_GIFT_VALUE_INR)}
+                      </span>
+                      <span className="text-xs font-semibold uppercase tracking-[0.14em] text-[#C6A77A]">
+                        Free
+                      </span>
+                    </div>
+                  </div>
+                </li>
+              )}
             </ul>
           )}
         </div>

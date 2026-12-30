@@ -453,9 +453,10 @@ export function AdminPage() {
 
                   <div className="text-xs text-[#F5F3EF]/75 space-y-1">
                     {order.items.map((item, idx) => (
-                      <p key={`${order.id}-${idx}`}>
+                      <p key={`${order.id}-${idx}`} className={item.isFreeGift ? 'text-[#C6A77A]' : undefined}>
                         {item.productName} {item.variantLabel ? `(${item.variantLabel})` : ''} ×{' '}
-                        {item.quantity} — {formatINR(item.price * item.quantity)}
+                        {item.quantity} —{' '}
+                        {item.isFreeGift ? 'FREE GIFT' : formatINR(item.price * item.quantity)}
                       </p>
                     ))}
                     {order.customisationRequested && (

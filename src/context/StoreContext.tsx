@@ -114,10 +114,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             ? variant.stock
             : 0
           : prod.stock;
+        const nextPrice = variant ? variant.price : prod.price;
         const nextQty = nextMax > 0 ? Math.min(item.quantity, nextMax) : item.quantity;
-        if (nextMax !== item.maxStock || nextQty !== item.quantity) {
+        if (nextMax !== item.maxStock || nextQty !== item.quantity || nextPrice !== item.price) {
           changed = true;
-          return { ...item, maxStock: nextMax, quantity: nextQty };
+          return { ...item, maxStock: nextMax, quantity: nextQty, price: nextPrice };
         }
         return item;
       });
