@@ -51,12 +51,37 @@ const LOCAL_STOCK_STORAGE_KEY = 'carry_theory_local_stock_v28';
 
 const StoreContext = createContext<StoreContextValue | null>(null);
 
+function isValidCartItem(item: unknown): item is CartItem {
+  if (!item || typeof item !== 'object') return false;
+  const candidate = item as Record<string, unknown>;
+  return (
+    typeof candidate.key === 'string' &&
+    candidate.key.length > 0 &&
+    typeof candidate.productId === 'string' &&
+    candidate.productId.length > 0 &&
+    typeof candidate.slug === 'string' &&
+    typeof candidate.name === 'string' &&
+    typeof candidate.sku === 'string' &&
+    typeof candidate.price === 'number' &&
+    Number.isFinite(candidate.price) &&
+    candidate.price >= 0 &&
+    typeof candidate.quantity === 'number' &&
+    Number.isFinite(candidate.quantity) &&
+    candidate.quantity > 0 &&
+    typeof candidate.maxStock === 'number' &&
+    Number.isFinite(candidate.maxStock) &&
+    candidate.maxStock >= 0 &&
+    typeof candidate.image === 'string'
+  );
+}
+
 function loadPersistedCart(): CartItem[] {
   try {
     const raw = window.localStorage.getItem(CART_STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(isValidCartItem);
   } catch {
     return [];
   }
@@ -67,7 +92,14 @@ function loadLocalStockMap(): Record<string, number> {
     const raw = window.localStorage.getItem(LOCAL_STOCK_STORAGE_KEY);
     if (!raw) return {};
     const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' ? (parsed as Record<string, number>) : {};
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const sanitized: Record<string, number> = {};
+    for (const [key, value] of Object.entries(parsed)) {
+      if (typeof value === 'number' && Number.isFinite(value) && value >= 0) {
+        sanitized[key] = Math.floor(value);
+      }
+    }
+    return sanitized;
   } catch {
     return {};
   }

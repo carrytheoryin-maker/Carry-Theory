@@ -49,8 +49,8 @@ export default defineConfig(() => {
     ],
     build: {
       sourcemap: false,
-      target: ['es2020', 'safari13.1', 'chrome90', 'firefox90'],
-      cssTarget: ['safari13.1', 'chrome90', 'firefox90'],
+      target: ['es2020', 'safari14', 'chrome90', 'firefox90'],
+      cssTarget: ['safari14', 'chrome90', 'firefox90'],
     },
     resolve: {
       alias: {

@@ -57,6 +57,10 @@ class StoreErrorBoundary extends React.Component<
     return { hasError: true };
   }
 
+  componentDidCatch(error: Error, info: React.ErrorInfo) {
+    console.error('Carry Theory render error:', error, info.componentStack);
+  }
+
   render() {
     if (this.state.hasError) {
       return (
@@ -84,8 +88,8 @@ class StoreErrorBoundary extends React.Component<
 
 export default function App() {
   return (
-    <MotionConfig reducedMotion="user">
-      <StoreErrorBoundary>
+    <StoreErrorBoundary>
+      <MotionConfig reducedMotion="user">
         <BrowserRouter>
           <StoreProvider>
             <ScrollToTop />
@@ -112,7 +116,7 @@ export default function App() {
             </div>
           </StoreProvider>
         </BrowserRouter>
-      </StoreErrorBoundary>
-    </MotionConfig>
+      </MotionConfig>
+    </StoreErrorBoundary>
   );
 }
